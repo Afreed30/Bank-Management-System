@@ -1,0 +1,381 @@
+import mysql.connector as db
+from datetime import datetime
+
+
+# ---------------------------- Database Connection ----------------------------
+class Database:
+    def __init__(self):
+        self.conn = db.connect(
+            user='root',
+            password='Afreed@1',
+            host='localhost',
+            database='bank',
+            auth_plugin='mysql_native_password'
+        )
+
+    def cursor(self):
+        return self.conn.cursor()
+
+    def commit(self):
+        self.conn.commit()
+
+    def close(self):
+        self.conn.close()
+
+
+# ---------------------------- Transaction Handler ----------------------------
+class Transaction:
+    def __init__(self, acc_no):
+        self.acc_no = acc_no
+
+    def log(self, txn_type, amount=0):
+        conn = Database()
+        cur = conn.cursor()
+        cur.execute(
+            """INSERT INTO trans (acc_no, type, amount, date) VALUES (%s, %s, %s, %s)""",
+            (self.acc_no, txn_type, amount, datetime.now())
+        )
+        conn.commit()
+        cur.close()
+        conn.close()
+
+
+# ---------------------------- User Block ----------------------------
+class User:
+    def __init__(self, acc_no=None):
+        self.acc_no = acc_no
+
+    def generate_acc_no(self):
+        conn = Database()
+        cur = conn.cursor()
+        cur.execute("SELECT MAX(acc_no) FROM users")
+        last_acc_no = cur.fetchone()[0]
+        new_acc_no = 1000000000 if last_acc_no is None else last_acc_no + 1
+        cur.close()
+        conn.close()
+        return new_acc_no
+
+    def register(self):
+        try:
+            print("\U0001FAAA", "FILL REGISTER FORM")
+            acc_holder = input("Enter your name: ")
+            age = int(input("Enter your age: "))
+            gender = input("Enter your gender (F/M): ")
+            address = input("Enter your address: ")
+            acc_type = input("Enter account type (savings/current): ")
+
+            # Phone validation
+            while True:
+                phone = input("Enter your phone number: ")
+                if len(phone) == 10 and phone[0] in "9876" and phone.isdigit():
+                    break
+                print("Not a valid phone number")
+                if input("Enter again? (yes/no): ").lower() == "no":
+                    return
+
+            # Aadhar validation
+            while True:
+                aadhar = input("Enter your aadhar number: ")
+                if len(aadhar) == 12 and aadhar.isdigit():
+                    break
+                print("Not a valid aadhar number")
+                if input("Enter again? (yes/no): ").lower() == "no":
+                    return
+
+            # Pin validation
+            while True:
+                pin = input("Set your 4-digit pin: ")
+                if len(pin) == 4 and pin.isdigit():
+                    break
+                print("Invalid pin")
+                if input("Enter again? (yes/no): ").lower() == "no":
+                    return
+
+            balance = int(input("Enter deposit amount: "))
+            acc_no = self.generate_acc_no()
+
+            conn = Database()
+            cur = conn.cursor()
+            cur.execute(
+                """INSERT INTO users
+                (acc_no, acc_holder, pin, balance, addhar_no, age, address, account_type, ph_no, date, gender)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (acc_no, acc_holder, pin, balance, aadhar, age, address, acc_type,
+                 phone, datetime.now().strftime('%Y-%m-%d'), gender)
+            )
+            conn.commit()
+            cur.close()
+            conn.close()
+
+            print("REGISTER successful")
+            print(f"Welcome to CITY BANK <{acc_holder}>, your account number: <{acc_no}>")
+
+        except Exception as e:
+            print("Error in registration:", e)
+
+    def login(self):
+        try:
+            account_number = int(input("Enter your bank account number: "))
+            pin = int(input("Enter your pin: "))
+
+            conn = Database()
+            cur = conn.cursor()
+            cur.execute("SELECT * FROM users WHERE acc_no=%s AND pin=%s", (account_number, pin))
+            user = cur.fetchone()
+            cur.close()
+            conn.close()
+
+            if user:
+                print("Login successful 👍")
+                self.acc_no = account_number
+                UserMenu(self.acc_no).menu()
+            else:
+                print("Invalid account number or pin 🚫")
+        except ValueError:
+            print("Please enter numeric values 🚫")
+
+
+# ---------------------------- User Menu ----------------------------
+class UserMenu:
+    def __init__(self, acc_no):
+        self.acc_no = acc_no
+        self.txn = Transaction(acc_no)
+
+    def menu(self):
+        while True:
+            print('''
+                    📝 1. View account details
+                    💸 2. Withdraw amount
+                    💳 3. Credit amount
+                    🖊 4. Pin change
+                    🧾 5. View statement
+                    🚪 6. Exit
+                    ''')
+            choice = input("Choose your service: ").lower()
+
+            if choice in ("1", "view account details"):
+                self.view_details()
+            elif choice in ("2", "withdraw amount"):
+                self.withdraw()
+            elif choice in ("3", "credit amount"):
+                self.credit()
+            elif choice in ("4", "pin change"):
+                self.change_pin()
+            elif choice in ("5", "view statement"):
+                self.view_statement()
+            elif choice in ("6", "exit"):
+                print("🤝 Exiting...")
+                break
+            else:
+                print("Invalid choice 🚫")
+
+    def view_details(self):
+        conn = Database()
+        cur = conn.cursor()
+        cur.execute("""SELECT acc_holder, acc_no, balance, addhar_no, age, gender, address, ph_no, account_type, date
+                       FROM users WHERE acc_no=%s""", (self.acc_no,))
+        row = cur.fetchone()
+        cur.close()
+        conn.close()
+
+        if row:
+            print(f"""
+                        Account Number: {row[1]}
+                        Account Holder: {row[0]}
+                        Balance: {row[2]}
+                        Aadhar: {row[3]}
+                        Age: {row[4]}
+                        Gender: {row[5]}
+                        Address: {row[6]}
+                        Phone: {row[7]}
+                        Account Type: {row[8]}
+                        Joining Date: {row[9]}
+                        """)
+            self.txn.log("view")
+
+    def withdraw(self):
+        amount = int(input("Enter amount to withdraw: "))
+        conn = Database()
+        cur = conn.cursor()
+        cur.execute("SELECT balance FROM users WHERE acc_no=%s", (self.acc_no,))
+        bal = cur.fetchone()[0]
+
+        if bal >= amount:
+            cur.execute("UPDATE users SET balance=%s WHERE acc_no=%s", (bal - amount, self.acc_no))
+            conn.commit()
+            print("💸 Amount debited successfully")
+            self.txn.log("debit", amount)
+        else:
+            print("❌ Insufficient funds")
+
+        cur.close()
+        conn.close()
+
+    def credit(self):
+        amount = int(input("Enter amount to credit: "))
+        conn = Database()
+        cur = conn.cursor()
+        cur.execute("UPDATE users SET balance=balance+%s WHERE acc_no=%s", (amount, self.acc_no))
+        conn.commit()
+        print("👍 Amount credited successfully")
+        self.txn.log("credit", amount)
+        cur.close()
+        conn.close()
+
+    def change_pin(self):
+        new_pin = input("Enter new 4-digit pin: ")
+        if len(new_pin) == 4 and new_pin.isdigit():
+            conn = Database()
+            cur = conn.cursor()
+            cur.execute("UPDATE users SET pin=%s WHERE acc_no=%s", (new_pin, self.acc_no))
+            conn.commit()
+            cur.close()
+            conn.close()
+            print("👍 Pin successfully changed")
+        else:
+            print("❌ Invalid pin format")
+
+    def view_statement(self):
+        start = input("Enter start date (YYYY-MM-DD): ")
+        end = input("Enter end date (YYYY-MM-DD): ")
+        conn = Database()
+        cur = conn.cursor()
+        cur.execute("""SELECT date, type, amount FROM trans 
+                       WHERE acc_no=%s AND date BETWEEN %s AND %s""",
+                    (self.acc_no, start, end))
+        records = cur.fetchall()
+        cur.close()
+        conn.close()
+
+        print("📜 Statement")
+        for row in records:
+            print(row)
+
+
+# ---------------------------- Admin Block ----------------------------
+class Admin:
+    def __init__(self):
+        pass
+
+    def login(self):
+        print("🙏 WELCOME ADMIN 🙏")
+        try:
+            admin_id = int(input("Enter admin ID: "))
+            admin_pin = int(input("Enter admin pin: "))
+            conn = Database()
+            cur = conn.cursor()
+            cur.execute("SELECT * FROM admins WHERE admin_id=%s AND pin=%s", (admin_id, admin_pin))
+            admin = cur.fetchone()
+            cur.close()
+            conn.close()
+
+            if admin:
+                print("👍 Admin login successful")
+                AdminMenu().menu()
+            else:
+                print("🚫 Invalid admin credentials")
+        except ValueError:
+            print("🚫 Enter numeric values")
+
+
+class AdminMenu:
+    def menu(self):
+        while True:
+            print('''
+                    1. View all users
+                    2. View account details of a user
+                    3. View transactions of a user
+                    4. View transactions of a day
+                    5. Exit
+                    ''')
+            choice = input("Enter your choice: ").lower()
+
+            if choice in ("1", "view all users"):
+                self.view_all_users()
+            elif choice in ("2", "view account details of a user"):
+                self.view_user_details()
+            elif choice in ("3", "view transactions of a user"):
+                self.view_user_transactions()
+            elif choice in ("4", "view transactions of a day"):
+                self.view_day_transactions()
+            elif choice in ("5", "exit"):
+                print("🤝 Exiting admin menu")
+                break
+            else:
+                print("❌ Invalid choice")
+
+    def view_all_users(self):
+        conn = Database()
+        cur = conn.cursor()
+        cur.execute("SELECT acc_no, acc_holder, balance FROM users")
+        for row in cur.fetchall():
+            print(f"Acc No: {row[0]}, Name: {row[1]}, Balance: {row[2]}")
+        cur.close()
+        conn.close()
+
+    def view_user_details(self):
+        acc_no = int(input("Enter account number: "))
+        conn = Database()
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM users WHERE acc_no=%s", (acc_no,))
+        row = cur.fetchone()
+        if row:
+            print(row)
+        cur.close()
+        conn.close()
+
+    def view_user_transactions(self):
+        acc_no = int(input("Enter account number: "))
+        conn = Database()
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM trans WHERE acc_no=%s", (acc_no,))
+        for row in cur.fetchall():
+            print(row)
+        cur.close()
+        conn.close()
+
+    def view_day_transactions(self):
+        day = input("Enter date (YYYY-MM-DD): ")
+        conn = Database()
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM trans WHERE DATE(date)=%s", (day,))
+        for row in cur.fetchall():
+            print(row)
+        cur.close()
+        conn.close()
+
+
+# ---------------------------- Main Menu ----------------------------
+class BankSystem:
+    def main_menu(self):
+        print('''
+                    🌍 WELCOME TO BANK
+                    🌍 Your money, our responsibility
+                    🌍 మీ డబ్బు మా బాధ్యత
+                    🌍 आपका पैसा हमारी जिम्मेदारी
+                    ''')
+        while True:
+            print('''
+                    1. User Register
+                    2. User Login
+                    3. Admin Login
+                    4. Exit
+                    ''')
+            choice = input("Choose your service: ").lower()
+
+            if choice in ("1", "user register"):
+                User().register()
+            elif choice in ("2", "user login"):
+                User().login()
+            elif choice in ("3", "admin login"):
+                Admin().login()
+            elif choice in ("4", "exit"):
+                print("🤝 Exiting system")
+                break
+            else:
+                print("❌ Invalid choice")
+
+
+# Run the program
+if __name__ == "__main__":
+    BankSystem().main_menu()
